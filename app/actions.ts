@@ -4,16 +4,15 @@ import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDb } from "@/lib/db";
-import { reminders } from "@/lib/db/schema";
+import { reminders, type Channel } from "@/lib/db/schema";
 import { invalidateReminders } from "@/lib/next-due";
-import { sendTelegramMessage } from "@/lib/telegram";
-import { formatIst } from "@/lib/time";
+import { configuredChannels, notifiers, sendNotification } from "@/lib/notify";
 import { idSchema, parseReminderForm } from "@/lib/validation";
 import { requireAuth } from "@/lib/session";
 
 export type FormState = {
   error?: string;
-  fieldErrors?: Partial<Record<"title" | "notes" | "remindAt" | "repeat", string>>;
+  fieldErrors?: Partial<Record<"title" | "notes" | "remindAt" | "repeat" | "channels", string>>;
 };
 
 function toFormState(issues: { path: PropertyKey[]; message: string }[]): FormState {
@@ -25,6 +24,17 @@ function toFormState(issues: { path: PropertyKey[]; message: string }[]): FormSt
   return { error: "Please fix the highlighted fields.", fieldErrors };
 }
 
+/** Rejects channels whose credentials aren't set, so a reminder can't silently fail later. */
+function unconfiguredChannelError(channels: Channel[]): FormState | null {
+  const missing = channels.filter((c) => !notifiers[c].isConfigured());
+  if (missing.length === 0) return null;
+  const names = missing.map((c) => notifiers[c].label).join(" and ");
+  return {
+    error: "Please fix the highlighted fields.",
+    fieldErrors: { channels: `${names} isn't set up yet. Add its environment variables first.` },
+  };
+}
+
 function afterChange() {
   invalidateReminders(); // refresh the cached "next due" time used by /api/send-due
   revalidatePath("/");
@@ -34,6 +44,8 @@ export async function createReminder(_prev: FormState, formData: FormData): Prom
   await requireAuth();
   const parsed = parseReminderForm(formData);
   if (!parsed.success) return toFormState(parsed.error.issues);
+  const channelError = unconfiguredChannelError(parsed.data.channels);
+  if (channelError) return channelError;
 
   await getDb().insert(reminders).values(parsed.data);
   afterChange();
@@ -45,11 +57,13 @@ export async function updateReminder(id: string, _prev: FormState, formData: For
   if (!idSchema.safeParse(id).success) return { error: "Invalid reminder id" };
   const parsed = parseReminderForm(formData);
   if (!parsed.success) return toFormState(parsed.error.issues);
+  const channelError = unconfiguredChannelError(parsed.data.channels);
+  if (channelError) return channelError;
 
   // Only pending (or failed, to reschedule) reminders can be edited; never one being sent.
   const updated = await getDb()
     .update(reminders)
-    .set({ ...parsed.data, status: "pending", attemptCount: 0, lastError: null })
+    .set({ ...parsed.data, status: "pending", attemptCount: 0, lastError: null, deliveredChannels: [] })
     .where(and(eq(reminders.id, id), inArray(reminders.status, ["pending", "failed"])))
     .returning({ id: reminders.id });
 
@@ -72,10 +86,16 @@ export type TestState = { ok?: boolean; message?: string };
 
 export async function sendTestMessage(_prev: TestState, _formData: FormData): Promise<TestState> {
   await requireAuth();
-  try {
-    await sendTelegramMessage(`✅ Test message from your Reminders app\n🗓 ${formatIst(new Date())}`);
-    return { ok: true, message: "Test message sent. Check Telegram." };
-  } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : "Failed to send" };
-  }
+  const channels = configuredChannels();
+  if (channels.length === 0) return { ok: false, message: "No channel is set up yet. Check your environment variables." };
+
+  const { delivered, errors } = await sendNotification(
+    { id: "test", title: "Test message from your Reminders app", notes: "If you can read this, it works.", remindAt: new Date() },
+    channels,
+  );
+  const parts = [
+    ...delivered.map((c) => `✓ ${notifiers[c].label}: sent`),
+    ...errors.map((e) => `✗ ${notifiers[e.channel].label}: ${e.message}`),
+  ];
+  return { ok: errors.length === 0, message: parts.join("\n") };
 }

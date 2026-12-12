@@ -80,6 +80,11 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
                 <div className="min-w-0">
                   <p className="break-words font-semibold">{r.title}</p>
                   <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-300">🗓 {formatIst(r.remindAt)}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {r.channels
+                      .map((c) => `${c === "telegram" ? "✈️ Telegram" : "💬 WhatsApp"}${r.status !== "sent" && r.deliveredChannels.includes(c) ? " ✓" : ""}`)
+                      .join(" · ")}
+                  </p>
                   {r.repeat !== "none" && (
                     <p className="text-xs text-slate-500 dark:text-slate-400">🔁 {repeatText[r.repeat]}</p>
                   )}

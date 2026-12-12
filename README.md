@@ -10,14 +10,16 @@ cron-job.org calling `/api/send-due` every minute.
 ## Features
 
 - Password login (`APP_PASSWORD`) → httpOnly, HMAC-signed cookie valid for 30 days; middleware guards every page.
-- Create / edit / delete reminders: title, date & time (IST), optional notes, repeat none / daily / weekly / monthly.
+- Create / edit / delete reminders: title, date & time (IST), optional notes, repeat none / daily / weekly / monthly,
+  and **Send to: Telegram, WhatsApp, or both** (checkboxes; a channel whose env vars aren't set is greyed out).
 - Upcoming / Sent / All tabs with status badges (pending / sending / sent / failed).
 - "Send test message" button.
 - `/api/send-due`: atomic claim (`UPDATE … WHERE id IN (SELECT … FOR UPDATE SKIP LOCKED) RETURNING`), so
   overlapping cron calls never double-send; 3 attempts before `failed`; repeating reminders schedule the next
   occurrence in the same transaction.
 - Times stored as UTC `timestamptz`, entered and shown in Asia/Kolkata with `date-fns-tz` (never the server's time zone).
-- Delivery behind `sendNotification(reminder)` in `lib/notify.ts`, ready for a WhatsApp channel later.
+- Delivery behind `sendNotification(reminder, channels)` in `lib/notify.ts`. Each channel is tracked separately:
+  if Telegram succeeds and WhatsApp fails, the retry only re-sends to WhatsApp.
 
 ### Keeping Neon inside the free plan
 
@@ -63,6 +65,8 @@ reminder is actually due. Add `&force=1` to the URL to bypass the cache.
 │   ├── reminders.ts               # Claim / send / retry / repeat logic
 │   ├── session.ts                 # requireAuth() for server actions
 │   ├── telegram.ts                # Telegram Bot API via fetch
+│   ├── whatsapp.ts                # WhatsApp Cloud API (template message) via fetch
+│   ├── channel-options.ts         # Which channels are configured, for the form
 │   ├── time.ts                    # IST ⇄ UTC helpers, next occurrence
 │   └── validation.ts              # zod schemas
 ├── scripts/
@@ -163,27 +167,55 @@ npm run dev
 3. Otherwise one statement claims up to 25 due rows: `pending` with `remind_at <= now()`, plus rows stuck in
    `sending` for over 5 minutes (a crashed run), flipping them to `sending`. `FOR UPDATE SKIP LOCKED` makes
    overlapping runs skip each other's rows.
-4. Each claimed reminder goes through `sendNotification()`:
+4. Each claimed reminder goes through `sendNotification()` for the channels it hasn't reached yet:
    - **Success:** `status = 'sent'`, `sent_at = now()`. For daily/weekly/monthly, the next occurrence is
      inserted as a new `pending` row in the same transaction. It is calculated on the IST calendar, and if the
      app was down for a while, missed occurrences are skipped rather than sent in a burst.
-   - **Failure:** `attempt_count + 1` and `last_error` are saved, and it goes back to `pending` to retry next
+   - **Failure (any channel):** channels that did succeed are saved in `delivered_channels`, `attempt_count + 1` and `last_error` are saved, and it goes back to `pending` to retry next
      minute; after 3 attempts it becomes `failed`. Failed reminders can be rescheduled from the list.
 5. The response is `{ checked, sent, failed }`.
 
 Monthly reminders on the 29th to 31st move to the last day of shorter months (for example 31 Jan → 28 Feb), and
 continue from that day afterwards.
 
-## Adding WhatsApp later
+## WhatsApp setup (optional)
 
-`lib/notify.ts` is the only place that knows about delivery. To add WhatsApp (Meta Cloud API):
+Reminders can also go to your WhatsApp number through Meta's WhatsApp Cloud API. Messages the app starts must use an
+approved **utility template**, and Meta charges a small per-message fee for those
+([pricing](https://developers.facebook.com/docs/whatsapp/pricing)).
 
-1. Create an approved *utility* message template with parameters for title, date and notes.
-2. Add a `whatsappNotifier: Notifier` whose `send()` POSTs to
-   `https://graph.facebook.com/<version>/<PHONE_NUMBER_ID>/messages` with that template.
-3. Register it in the `notifiers` map and set `NOTIFY_CHANNELS=telegram,whatsapp` (or just `whatsapp`).
+1. **Create a Meta app.** Go to [developers.facebook.com](https://developers.facebook.com) → **My Apps → Create app**,
+   choose the WhatsApp use case ("Connect with customers through WhatsApp"), and create or pick a business portfolio.
+2. **Get the sender number.** In the app, open **WhatsApp → API Setup**. Meta gives you a free test phone number.
+   Copy its **Phone number ID** into `WHATSAPP_PHONE_NUMBER_ID`. Under **To**, add your own WhatsApp number and verify
+   it with the code Meta sends (the test number can message up to 5 verified numbers, enough for personal use).
+   Put your number, digits only with country code (e.g. `919876543210`), in `WHATSAPP_TO`.
+3. **Create the template.** In **WhatsApp Manager → Message templates → Create template**:
+   - Category **Utility**, name `reminder_alert`, language **English** (`en`).
+   - Body (exactly three variables, in this order):
+     ```
+     ⏰ Reminder: {{1}}
+     🗓 {{2}}
+     📝 {{3}}
+     ```
+   - Sample values: `Pay the water bill`, `25 Dec 2026, 10:00 AM`, `Consumer no. 12345`.
+   - Submit and wait for approval (usually minutes). If you use a different name or language, set
+     `WHATSAPP_TEMPLATE_NAME` / `WHATSAPP_TEMPLATE_LANG`. Reminders without notes send `-` as the third value.
+4. **Create a permanent token.** The token on the API Setup page expires after 24 hours. Instead, go to
+   **Meta Business settings → Users → System users → Add** (role Admin), then **Assign assets**: your app (full control)
+   and your WhatsApp account (full control). Click **Generate token**, pick the app, set expiry to **Never**, and tick
+   `whatsapp_business_messaging` and `whatsapp_business_management`. Put it in `WHATSAPP_TOKEN`.
+5. Add the variables to `.env.local` and to Vercel (then **Redeploy**). Open the app: the **WhatsApp** checkbox is now
+   enabled, and **Send test message** sends to every configured channel.
 
-Nothing else in the app needs to change.
+Run `npm run db:migrate` once after updating to this version; it adds the `channels` and `delivered_channels`
+columns (existing reminders default to Telegram).
+
+## Adding another channel
+
+`lib/notify.ts` is the only place that knows about delivery. Add the channel name to `CHANNEL_OPTIONS` in
+`lib/db/schema.ts` (and the check constraint), add a `Notifier` for it in `notifiers`, then run `npm run db:generate`
+and `npm run db:migrate`. The form, list and sender pick it up automatically.
 
 ## Security notes
 

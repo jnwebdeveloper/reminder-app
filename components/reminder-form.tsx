@@ -3,14 +3,18 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import type { FormState } from "@/app/actions";
-import type { Repeat } from "@/lib/db/schema";
+import type { Channel, Repeat } from "@/lib/db/schema";
 import { cardClass, inputClass, primaryButton, secondaryButton } from "./ui";
 
 type Props = {
   action: (prev: FormState, formData: FormData) => Promise<FormState>;
   submitLabel: string;
-  defaults: { title?: string; notes?: string | null; remindAt: string; repeat?: Repeat };
+  defaults: { title?: string; notes?: string | null; remindAt: string; repeat?: Repeat; channels?: Channel[] };
+  /** Every channel, with whether its credentials are set on the server. */
+  channelOptions: { channel: Channel; label: string; configured: boolean }[];
 };
+
+const channelIcons: Record<Channel, string> = { telegram: "✈️", whatsapp: "💬" };
 
 const repeatLabels: Record<Repeat, string> = {
   none: "Don't repeat",
@@ -23,7 +27,7 @@ function FieldError({ message }: { message?: string }) {
   return message ? <p className="mt-1 text-sm text-red-600 dark:text-red-400">{message}</p> : null;
 }
 
-export function ReminderForm({ action, submitLabel, defaults }: Props) {
+export function ReminderForm({ action, submitLabel, defaults, channelOptions }: Props) {
   const [state, formAction, pending] = useActionState<FormState, FormData>(action, {});
   const fe = state.fieldErrors ?? {};
 
@@ -74,6 +78,34 @@ export function ReminderForm({ action, submitLabel, defaults }: Props) {
           ))}
         </div>
         <FieldError message={fe.repeat} />
+      </fieldset>
+
+      <fieldset>
+        <legend className="mb-2 text-sm font-medium">Send to</legend>
+        <div className="grid grid-cols-2 gap-2">
+          {channelOptions.map(({ channel, label, configured }) => (
+            <label
+              key={channel}
+              className={`flex items-center gap-2 rounded-xl px-3 py-3 text-sm ring-1 ring-slate-300 has-[:checked]:bg-sky-50 has-[:checked]:font-semibold has-[:checked]:ring-2 has-[:checked]:ring-sky-600 dark:ring-slate-600 dark:has-[:checked]:bg-sky-950 ${
+                configured ? "cursor-pointer" : "cursor-not-allowed opacity-50"
+              }`}
+            >
+              <input
+                type="checkbox"
+                name="channels"
+                value={channel}
+                disabled={!configured}
+                defaultChecked={configured && (defaults.channels ?? ["telegram"]).includes(channel)}
+                className="size-5 accent-sky-600"
+              />
+              <span>
+                {channelIcons[channel]} {label}
+                {!configured && <span className="block text-xs font-normal">Not set up</span>}
+              </span>
+            </label>
+          ))}
+        </div>
+        <FieldError message={fe.channels} />
       </fieldset>
 
       <label className="block">

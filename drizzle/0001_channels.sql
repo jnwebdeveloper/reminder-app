@@ -1,0 +1,3 @@
+ALTER TABLE "reminders" ADD COLUMN "channels" text[] DEFAULT '{telegram}'::text[] NOT NULL;--> statement-breakpoint
+ALTER TABLE "reminders" ADD COLUMN "delivered_channels" text[] DEFAULT '{}'::text[] NOT NULL;--> statement-breakpoint
+ALTER TABLE "reminders" ADD CONSTRAINT "reminders_channels_check" CHECK (cardinality("reminders"."channels") > 0 and "reminders"."channels" <@ array['telegram', 'whatsapp']::text[]);

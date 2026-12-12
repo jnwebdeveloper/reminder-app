@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { updateReminder } from "@/app/actions";
 import { ReminderForm } from "@/components/reminder-form";
+import { getChannelOptions } from "@/lib/channel-options";
 import { getDb } from "@/lib/db";
 import { reminders } from "@/lib/db/schema";
 import { utcToIstInput } from "@/lib/time";
@@ -31,7 +32,9 @@ export default async function EditReminderPage({ params }: { params: Promise<{ i
             notes: reminder.notes,
             remindAt: utcToIstInput(reminder.remindAt),
             repeat: reminder.repeat,
+            channels: reminder.channels,
           }}
+          channelOptions={getChannelOptions()}
         />
       ) : (
         <p className="text-slate-500">This reminder has already been {reminder.status} and can&apos;t be edited.</p>

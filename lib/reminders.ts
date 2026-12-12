@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { reminders, type Reminder } from "@/lib/db/schema";
+import { reminders, type Channel, type Reminder } from "@/lib/db/schema";
 import { sendNotification } from "@/lib/notify";
 import { nextOccurrence } from "@/lib/time";
 
@@ -41,7 +41,7 @@ async function claimDueReminders(): Promise<Reminder[]> {
     .returning();
 }
 
-async function markSent(r: Reminder) {
+async function markSent(r: Reminder, delivered: Channel[]) {
   const db = getDb();
   const markQuery = db
     .update(reminders)
@@ -50,6 +50,7 @@ async function markSent(r: Reminder) {
       sentAt: sql`now()`,
       attemptCount: r.attemptCount + 1,
       lastError: null,
+      deliveredChannels: delivered,
     })
     .where(and(eq(reminders.id, r.id), eq(reminders.status, "sending")));
 
@@ -65,19 +66,20 @@ async function markSent(r: Reminder) {
       title: r.title,
       notes: r.notes,
       repeat: r.repeat,
+      channels: r.channels,
       remindAt: nextOccurrence(r.remindAt, r.repeat),
     }),
   ]);
 }
 
-async function markFailedAttempt(r: Reminder, error: unknown) {
+async function markFailedAttempt(r: Reminder, message: string, delivered: Channel[]) {
   const attempts = r.attemptCount + 1;
-  const message = error instanceof Error ? error.message : String(error);
   await getDb()
     .update(reminders)
     .set({
       attemptCount: attempts,
       lastError: message.slice(0, 1000),
+      deliveredChannels: delivered,
       status: attempts >= MAX_ATTEMPTS ? "failed" : "pending",
     })
     .where(and(eq(reminders.id, r.id), eq(reminders.status, "sending")));
@@ -89,16 +91,25 @@ export async function processDueReminders(): Promise<SendSummary> {
   const summary: SendSummary = { checked: claimed.length, sent: 0, failed: 0 };
 
   for (const r of claimed) {
+    // Only channels that haven't received it yet (matters on retries).
+    const remaining = r.channels.filter((c) => !r.deliveredChannels.includes(c));
+    let result;
     try {
-      await sendNotification(r);
+      result = await sendNotification(r, remaining);
     } catch (err) {
-      console.error(`[send-due] reminder ${r.id} failed`, err);
-      await markFailedAttempt(r, err);
+      result = { delivered: [], errors: [{ channel: remaining[0], message: String(err) }] };
+    }
+    const delivered = [...r.deliveredChannels, ...result.delivered];
+
+    if (result.errors.length > 0) {
+      const message = result.errors.map((e) => `${e.channel}: ${e.message}`).join(" | ");
+      console.error(`[send-due] reminder ${r.id} failed`, message);
+      await markFailedAttempt(r, message, delivered);
       summary.failed++;
       continue;
     }
     try {
-      await markSent(r).catch(() => markSent(r)); // one retry for a transient DB error
+      await markSent(r, delivered).catch(() => markSent(r, delivered)); // one retry for a transient DB error
       summary.sent++;
     } catch (err) {
       // The message went out but the row could not be marked. It stays 'sending' and

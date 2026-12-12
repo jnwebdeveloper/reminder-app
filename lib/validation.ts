@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { REPEAT_OPTIONS } from "@/lib/db/schema";
+import { CHANNEL_OPTIONS, REPEAT_OPTIONS } from "@/lib/db/schema";
 import { istInputToUtc } from "@/lib/time";
 
 export const reminderInputSchema = z.object({
@@ -17,6 +17,10 @@ export const reminderInputSchema = z.object({
     .refine((d) => !Number.isNaN(d.getTime()), "Invalid date")
     .refine((d) => d.getTime() > Date.now() - 60_000, "Pick a time in the future"),
   repeat: z.enum(REPEAT_OPTIONS).default("none"),
+  channels: z
+    .array(z.enum(CHANNEL_OPTIONS))
+    .min(1, "Choose at least one: Telegram or WhatsApp")
+    .transform((v) => [...new Set(v)]),
 });
 
 export type ReminderInput = z.output<typeof reminderInputSchema>;
@@ -29,5 +33,6 @@ export function parseReminderForm(formData: FormData) {
     notes: formData.get("notes") ?? undefined,
     remindAt: formData.get("remindAt") ?? "",
     repeat: formData.get("repeat") ?? "none",
+    channels: formData.getAll("channels"),
   });
 }
