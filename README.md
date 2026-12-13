@@ -192,11 +192,16 @@ approved **utility template**, and Meta charges a small per-message fee for thos
    Put your number, digits only with country code (e.g. `919876543210`), in `WHATSAPP_TO`.
 3. **Create the template.** In **WhatsApp Manager → Message templates → Create template**:
    - Category **Utility**, name `reminder_alert`, language **English** (`en`).
-   - Body (exactly three variables, in this order):
+   - Body (exactly three variables, in this order; Meta requires enough fixed text around them and the body
+     can't start or end with a variable):
      ```
-     ⏰ Reminder: {{1}}
-     🗓 {{2}}
-     📝 {{3}}
+     Hello! This is your scheduled reminder from Reminder App.
+
+     Reminder: {{1}}
+     Scheduled time: {{2}}
+     Notes: {{3}}
+
+     You are receiving this because you set this reminder yourself.
      ```
    - Sample values: `Pay the water bill`, `25 Dec 2026, 10:00 AM`, `Consumer no. 12345`.
    - Submit and wait for approval (usually minutes). If you use a different name or language, set
