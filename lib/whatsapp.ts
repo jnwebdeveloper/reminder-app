@@ -1,3 +1,4 @@
+import type { TemplateParam } from "@/lib/db/schema";
 import { requireEnv } from "@/lib/env";
 
 /**
@@ -51,23 +52,27 @@ async function postMessage(body: Record<string, unknown>): Promise<void> {
   }
 }
 
-/** Sends the reminder template: {{1}} title, {{2}} date/time, {{3}} notes. */
-export async function sendWhatsAppTemplate(title: string, when: string, notes: string | null): Promise<void> {
+export type TemplateSpec = { name: string; language: string; params: TemplateParam[] };
+export type TemplateValues = Record<TemplateParam, string | null>;
+
+/** Used when a reminder has no template chosen (env WHATSAPP_TEMPLATE_NAME, default "reminder_alert"). */
+export function defaultTemplate(): TemplateSpec {
+  return {
+    name: process.env.WHATSAPP_TEMPLATE_NAME?.trim() || "reminder_alert",
+    language: process.env.WHATSAPP_TEMPLATE_LANG?.trim() || "en",
+    params: ["title", "datetime", "notes"],
+  };
+}
+
+/** Sends a template; params[i] decides which reminder field fills {{i+1}}. */
+export async function sendWhatsAppTemplate(template: TemplateSpec, values: TemplateValues): Promise<void> {
+  const parameters = template.params.map((p) => ({ type: "text", text: cleanParam(values[p]) }));
   await postMessage({
     type: "template",
     template: {
-      name: process.env.WHATSAPP_TEMPLATE_NAME?.trim() || "reminder_alert",
-      language: { code: process.env.WHATSAPP_TEMPLATE_LANG?.trim() || "en" },
-      components: [
-        {
-          type: "body",
-          parameters: [
-            { type: "text", text: cleanParam(title) },
-            { type: "text", text: cleanParam(when) },
-            { type: "text", text: cleanParam(notes) },
-          ],
-        },
-      ],
+      name: template.name,
+      language: { code: template.language },
+      ...(parameters.length ? { components: [{ type: "body", parameters }] } : {}),
     },
   });
 }

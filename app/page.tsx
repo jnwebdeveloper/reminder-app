@@ -47,9 +47,14 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     <main className="space-y-4">
       <header className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">⏰ Reminders</h1>
-        <form action={logout}>
-          <button className="text-sm text-slate-500 underline-offset-2 hover:underline dark:text-slate-400">Log out</button>
-        </form>
+        <div className="flex items-center gap-4">
+          <Link href="/templates" className="text-sm text-sky-700 dark:text-sky-300">
+            Templates
+          </Link>
+          <form action={logout}>
+            <button className="text-sm text-slate-500 underline-offset-2 hover:underline dark:text-slate-400">Log out</button>
+          </form>
+        </div>
       </header>
 
       <Link href="/new" className={`${primaryButton} w-full`}>

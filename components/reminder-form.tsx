@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import type { FormState } from "@/app/actions";
 import type { Channel, Repeat } from "@/lib/db/schema";
 import { cardClass, inputClass, primaryButton, secondaryButton } from "./ui";
@@ -9,7 +9,16 @@ import { cardClass, inputClass, primaryButton, secondaryButton } from "./ui";
 type Props = {
   action: (prev: FormState, formData: FormData) => Promise<FormState>;
   submitLabel: string;
-  defaults: { title?: string; notes?: string | null; remindAt: string; repeat?: Repeat; channels?: Channel[] };
+  defaults: {
+    title?: string;
+    notes?: string | null;
+    remindAt: string;
+    repeat?: Repeat;
+    channels?: Channel[];
+    whatsappTemplateId?: string | null;
+  };
+  /** Saved WhatsApp templates to choose from. */
+  templates: { id: string; label: string; name: string }[];
   /** Every channel, with whether its credentials are set on the server. */
   channelOptions: { channel: Channel; label: string; configured: boolean }[];
 };
@@ -27,8 +36,12 @@ function FieldError({ message }: { message?: string }) {
   return message ? <p className="mt-1 text-sm text-red-600 dark:text-red-400">{message}</p> : null;
 }
 
-export function ReminderForm({ action, submitLabel, defaults, channelOptions }: Props) {
+export function ReminderForm({ action, submitLabel, defaults, channelOptions, templates }: Props) {
   const [state, formAction, pending] = useActionState<FormState, FormData>(action, {});
+  const whatsappReady = channelOptions.some((o) => o.channel === "whatsapp" && o.configured);
+  const [whatsappOn, setWhatsappOn] = useState(whatsappReady && (defaults.channels ?? ["telegram"]).includes("whatsapp"));
+  const defaultTemplateId =
+    defaults.whatsappTemplateId ?? templates.find((t) => t.name !== "hello_world")?.id ?? templates[0]?.id ?? "";
   const fe = state.fieldErrors ?? {};
 
   return (
@@ -96,6 +109,7 @@ export function ReminderForm({ action, submitLabel, defaults, channelOptions }: 
                 value={channel}
                 disabled={!configured}
                 defaultChecked={configured && (defaults.channels ?? ["telegram"]).includes(channel)}
+                onChange={channel === "whatsapp" ? (e) => setWhatsappOn(e.target.checked) : undefined}
                 className="size-5 accent-sky-600"
               />
               <span>
@@ -107,6 +121,29 @@ export function ReminderForm({ action, submitLabel, defaults, channelOptions }: 
         </div>
         <FieldError message={fe.channels} />
       </fieldset>
+
+      {whatsappOn && (
+        <label className="block">
+          <span className="mb-1 block text-sm font-medium">WhatsApp template</span>
+          {templates.length > 0 ? (
+            <select name="whatsappTemplateId" defaultValue={defaultTemplateId} className={inputClass}>
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label} ({t.name})
+                </option>
+              ))}
+            </select>
+          ) : (
+            <p className="text-sm text-slate-500">
+              No templates saved; the default <code>reminder_alert</code> is used.{" "}
+              <Link href="/templates" className="text-sky-700 underline dark:text-sky-300">
+                Add templates
+              </Link>
+            </p>
+          )}
+          <FieldError message={fe.whatsappTemplateId} />
+        </label>
+      )}
 
       <label className="block">
         <span className="mb-1 block text-sm font-medium">

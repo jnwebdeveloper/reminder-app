@@ -52,6 +52,7 @@ reminder is actually due. Add `&force=1` to the URL to bypass the cache.
 │   ├── new/page.tsx               # New reminder
 │   ├── not-found.tsx
 │   ├── page.tsx                   # Reminder list with tabs
+│   ├── templates/                 # WhatsApp templates page + actions
 │   └── reminders/[id]/edit/page.tsx
 ├── components/                    # Form, buttons, badge, shared Tailwind classes
 ├── drizzle/                       # Generated SQL migrations
@@ -210,11 +211,16 @@ approved **utility template**, and Meta charges a small per-message fee for thos
    **Meta Business settings → Users → System users → Add** (role Admin), then **Assign assets**: your app (full control)
    and your WhatsApp account (full control). Click **Generate token**, pick the app, set expiry to **Never**, and tick
    `whatsapp_business_messaging` and `whatsapp_business_management`. Put it in `WHATSAPP_TOKEN`.
-5. Add the variables to `.env.local` and to Vercel (then **Redeploy**). Open the app: the **WhatsApp** checkbox is now
+5. **Add templates in the app.** Open **Templates** (top of the reminder list). The migration already adds Meta's
+   sample `hello_world` (`en_US`, no variables) and `reminder_alert` (`en`, title / date & time / notes). To use
+   another approved template, add it with the same name and language as in WhatsApp Manager, and map each `{{n}}`
+   to the reminder's title, date & time or notes. **Send test** on each template checks it end to end. When you
+   tick WhatsApp on a reminder, pick which template it uses.
+6. Add the variables to `.env.local` and to Vercel (then **Redeploy**). Open the app: the **WhatsApp** checkbox is now
    enabled, and **Send test message** sends to every configured channel.
 
-Run `npm run db:migrate` once after updating to this version; it adds the `channels` and `delivered_channels`
-columns (existing reminders default to Telegram).
+Run `npm run db:migrate` after updating; it adds the `channels`/`delivered_channels` columns (existing reminders
+default to Telegram) and the `whatsapp_templates` table.
 
 ## Adding another channel
 

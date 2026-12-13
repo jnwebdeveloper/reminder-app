@@ -2,14 +2,17 @@ import type { Channel, Reminder } from "@/lib/db/schema";
 import { hasEnv } from "@/lib/env";
 import { sendTelegramMessage } from "@/lib/telegram";
 import { formatIst } from "@/lib/time";
-import { isWhatsAppConfigured, sendWhatsAppTemplate } from "@/lib/whatsapp";
+import { defaultTemplate, isWhatsAppConfigured, sendWhatsAppTemplate, type TemplateSpec } from "@/lib/whatsapp";
 
 /**
  * The only place that knows how messages are delivered. Each channel is a
  * Notifier; a reminder lists the channels it should go to. To add another
  * channel (SMS, email…), add it to CHANNEL_OPTIONS in the schema and here.
  */
-export type NotifiableReminder = Pick<Reminder, "id" | "title" | "notes" | "remindAt">;
+export type NotifiableReminder = Pick<Reminder, "id" | "title" | "notes" | "remindAt"> & {
+  /** WhatsApp template to use; null/undefined = defaultTemplate(). */
+  whatsappTemplate?: TemplateSpec | null;
+};
 
 export interface Notifier {
   label: string;
@@ -32,7 +35,12 @@ export const notifiers: Record<Channel, Notifier> = {
   whatsapp: {
     label: "WhatsApp",
     isConfigured: isWhatsAppConfigured,
-    send: (r) => sendWhatsAppTemplate(r.title, formatIst(r.remindAt), r.notes),
+    send: (r) =>
+      sendWhatsAppTemplate(r.whatsappTemplate ?? defaultTemplate(), {
+        title: r.title,
+        datetime: formatIst(r.remindAt),
+        notes: r.notes,
+      }),
   },
 };
 

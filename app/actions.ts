@@ -12,7 +12,7 @@ import { requireAuth } from "@/lib/session";
 
 export type FormState = {
   error?: string;
-  fieldErrors?: Partial<Record<"title" | "notes" | "remindAt" | "repeat" | "channels", string>>;
+  fieldErrors?: Partial<Record<"title" | "notes" | "remindAt" | "repeat" | "channels" | "whatsappTemplateId", string>>;
 };
 
 function toFormState(issues: { path: PropertyKey[]; message: string }[]): FormState {
@@ -35,6 +35,11 @@ function unconfiguredChannelError(channels: Channel[]): FormState | null {
   };
 }
 
+/** The template only matters when WhatsApp is one of the channels. */
+function withTemplate<T extends { channels: Channel[]; whatsappTemplateId: string | null }>(data: T): T {
+  return data.channels.includes("whatsapp") ? data : { ...data, whatsappTemplateId: null };
+}
+
 function afterChange() {
   invalidateReminders(); // refresh the cached "next due" time used by /api/send-due
   revalidatePath("/");
@@ -47,7 +52,7 @@ export async function createReminder(_prev: FormState, formData: FormData): Prom
   const channelError = unconfiguredChannelError(parsed.data.channels);
   if (channelError) return channelError;
 
-  await getDb().insert(reminders).values(parsed.data);
+  await getDb().insert(reminders).values(withTemplate(parsed.data));
   afterChange();
   redirect("/?tab=upcoming");
 }
@@ -63,7 +68,7 @@ export async function updateReminder(id: string, _prev: FormState, formData: For
   // Only pending (or failed, to reschedule) reminders can be edited; never one being sent.
   const updated = await getDb()
     .update(reminders)
-    .set({ ...parsed.data, status: "pending", attemptCount: 0, lastError: null, deliveredChannels: [] })
+    .set({ ...withTemplate(parsed.data), status: "pending", attemptCount: 0, lastError: null, deliveredChannels: [] })
     .where(and(eq(reminders.id, id), inArray(reminders.status, ["pending", "failed"])))
     .returning({ id: reminders.id });
 

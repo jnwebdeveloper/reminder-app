@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { reminders, type Channel, type Reminder } from "@/lib/db/schema";
+import { reminders, whatsappTemplates, type Channel, type Reminder } from "@/lib/db/schema";
 import { sendNotification } from "@/lib/notify";
 import { nextOccurrence } from "@/lib/time";
 
@@ -67,6 +67,7 @@ async function markSent(r: Reminder, delivered: Channel[]) {
       notes: r.notes,
       repeat: r.repeat,
       channels: r.channels,
+      whatsappTemplateId: r.whatsappTemplateId,
       remindAt: nextOccurrence(r.remindAt, r.repeat),
     }),
   ]);
@@ -90,12 +91,20 @@ export async function processDueReminders(): Promise<SendSummary> {
   const claimed = await claimDueReminders();
   const summary: SendSummary = { checked: claimed.length, sent: 0, failed: 0 };
 
+  // Load the WhatsApp templates these reminders use (one query, only if needed).
+  const templateIds = [...new Set(claimed.map((r) => r.whatsappTemplateId).filter((id): id is string => !!id))];
+  const templates = templateIds.length
+    ? await getDb().select().from(whatsappTemplates).where(inArray(whatsappTemplates.id, templateIds))
+    : [];
+  const templateById = new Map(templates.map((t) => [t.id, t]));
+
   for (const r of claimed) {
     // Only channels that haven't received it yet (matters on retries).
     const remaining = r.channels.filter((c) => !r.deliveredChannels.includes(c));
     let result;
     try {
-      result = await sendNotification(r, remaining);
+      const whatsappTemplate = r.whatsappTemplateId ? templateById.get(r.whatsappTemplateId) : null;
+      result = await sendNotification({ ...r, whatsappTemplate }, remaining);
     } catch (err) {
       result = { delivered: [], errors: [{ channel: remaining[0], message: String(err) }] };
     }
